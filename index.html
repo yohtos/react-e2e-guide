@@ -1,0 +1,98 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tests E2E · React et Expo</title><style>body{max-width:800px;margin:auto;padding:5vw;font:17px/1.6 system-ui;color:#172c36;background:#fafbf8}h1,h2{line-height:1.2}h2{margin-top:2em}a,small{color:#006958}pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:18px;background:#102732;color:#effbf4;border-radius:12px;font-size:14px}textarea{width:100%;height:26rem}button{padding:10px 16px;cursor:pointer}aside{border-left:4px solid #138573;padding-left:16px}</style>
+<small>GUIDE PRATIQUE / QA</small><h1>Tester une application React de bout en bout</h1>
+<a href="#prompt">Copier le prompt pour Codex ou Claude Code</a>
+<p>Ce guide utilise une application fictive de gestion de tâches. Une personne coche « Vérifier le stock ». La tâche disparaît de la liste active. Comment savoir si elle a vraiment été enregistrée comme terminée ? Le test recharge la liste et vérifie que la tâche figure dans la bonne catégorie.</p><aside><b>Le principe</b> · Partir d’un état connu → agir comme un utilisateur → observer le résultat → conserver une preuve liée à la version testée.</aside>
+<h2>1. Choisir les bons contrôles</h2>
+<p>Un test unitaire vérifie le calcul du nombre de tâches restantes. Un test d’intégration vérifie que l’API refuse une modification par un compte en lecture seule. Un test de bout en bout ouvre l’application, termine une tâche et vérifie son état après rechargement. Ces contrôles se complètent.</p><p>Pour commencer, choisis quelques parcours dont la panne empêcherait vraiment d’utiliser le produit. Pour chacun, écris les préconditions, les gestes, le résultat visible et le moyen de revenir à l’état initial. Ajoute les cas limites au niveau le plus simple qui permet de prouver la règle.</p>
+<h2>2. React Native avec Maestro</h2>
+<p>Prépare un émulateur dédié, une application de test installée et une session fictive avec une seule tâche active. Vérifie le nom de l’émulateur et l’environnement avant toute remise à zéro. Un téléphone personnel ne doit jamais être réinitialisé par le lanceur.</p>
+<p>Exemple de fichier <code>.maestro/terminer-tache.yaml</code>. Remplace l’identifiant fictif par celui de ton build de test. L’application d’exemple démarre sur la liste active et propose un bouton de synchronisation.</p>
+<pre>appId: org.example.tasks.test
+---
+- launchApp
+- assertVisible: "Vérifier le stock"
+- tapOn: "Marquer comme terminée"
+- assertNotVisible: "Vérifier le stock"
+- tapOn: "Terminées"
+- tapOn: "Actualiser"
+- assertVisible: "Synchronisation terminée"
+- assertVisible: "Vérifier le stock"</pre>
+<p>Installe Maestro et les outils Android. Démarre l’émulateur, prépare les données et vérifie la cible. Avec un seul appareil de test connecté, tu peux suivre les gestes dans la fenêtre de l’émulateur.</p>
+<pre>adb devices
+maestro test .maestro/terminer-tache.yaml</pre>
+<p>Pour automatiser le lancement, ajoute un script au dépôt. Il doit sélectionner explicitement le bon appareil, attendre son démarrage, préparer les données, exécuter les scénarios, conserver le code de sortie et libérer ses propres ressources même en cas d’échec. Expose une commande telle que <code>npm run e2e:android</code> une fois ce script configuré.</p>
+<p>Avec Expo Go, le lanceur doit également démarrer Metro en mode test, vérifier sa cible et ouvrir le bon projet dans Expo Go avant les assertions. Adapte alors le lancement du flux. Si l’application utilise des modules natifs incompatibles, installe un build de développement. Prévois une validation iOS distincte.</p>
+<p>Le scénario vérifie l’état affiché après synchronisation. Pour prouver une sauvegarde distante, relis la tâche depuis une session indépendante connectée au backend de test. <a href="https://docs.maestro.dev/">Documentation Maestro</a></p><h2>3. Transposer à React web avec Playwright</h2>
+<p>Exemple à adapter pour une application Vite avec npm et TypeScript. Prépare d’abord un mode de test local qui refuse toute cible réelle. Le nom du mode ne garantit aucune isolation à lui seul. Si une suite existe, complète-la.</p>
+<pre>npm install -D @playwright/test
+npx playwright install chromium</pre>
+<p>Dans <code>playwright.config.ts</code>, le serveur démarre avec la suite. Un port déjà utilisé doit provoquer un échec plutôt que tester une autre instance.</p>
+<pre>import { defineConfig } from '@playwright/test';
+
+const baseURL = 'http://127.0.0.1:4173';
+export default defineConfig({
+  testDir: './e2e',
+  retries: 0,
+  reporter: [['list'], ['html', { open: 'never' }]],
+  use: { baseURL, trace: 'retain-on-failure', screenshot: 'only-on-failure' },
+  webServer: {
+    command: 'npm run dev -- --mode e2e --host 127.0.0.1 --port 4173 --strictPort',
+    url: baseURL, reuseExistingServer: false
+  }
+});</pre>
+<p>Dans <code>e2e/taches.spec.ts</code>, adapte les routes et les libellés accessibles. Une fixture doit rétablir avant chaque test un compte fictif connecté et une tâche active unique. Le contrôle initial empêche de valider par erreur une tâche déjà terminée.</p>
+<pre>import { test, expect } from '@playwright/test';
+
+test('une tâche terminée reste classée après rechargement', async ({ page }) => {
+  await page.goto('/taches/actives');
+  const nom = 'Vérifier le stock';
+  const ligne = page.getByRole('listitem').filter({ hasText: nom });
+  await expect(ligne).toBeVisible();
+  await ligne.getByRole('button', { name: 'Marquer comme terminée' }).click();
+  await expect(page.getByRole('status')).toContainText('Tâche enregistrée');
+  await expect(ligne).toHaveCount(0);
+  await page.getByRole('link', { name: 'Terminées' }).click();
+  await expect(page).toHaveURL(/\/taches\/terminees$/);
+  await page.reload();
+  await expect(ligne).toBeVisible();
+});</pre><pre>npx playwright test             # suite complète
+npx playwright test --headed    # regarder le navigateur
+npx playwright test --ui        # explorer les étapes
+npx playwright test --debug     # avancer pas à pas
+npx playwright show-report      # consulter le dernier rapport</pre>
+<p>Playwright attend que les éléments soient utilisables et réessaie les assertions web jusqu’au délai limite. Attends un résultat observable. Une pause arbitraire de deux secondes ralentit les postes rapides et échoue sur les plus lents. Isole aussi les données du serveur, car deux navigateurs distincts peuvent modifier le même compte. Ignore dans Git les rapports, traces et fichiers de session.</p>
+<p>Documentation Playwright · <a href="https://playwright.dev/docs/test-webserver">Serveur local</a> · <a href="https://playwright.dev/docs/best-practices">Bonnes pratiques</a> · <a href="https://playwright.dev/docs/trace-viewer">Traces</a></p>
+<h2>4. Quand lancer les tests et comment réagir</h2>
+<p><b>Pendant le développement</b>, rejoue le parcours concerné. <b>Avant de demander la validation d’une PR</b>, lance toute la suite sur le dernier commit. Après un changement, renouvelle la preuve. Les pushes ordinaires restent libres. Inscris cette règle dans les consignes du dépôt et configure séparément les contrôles rapides de la CI. Une consigne écrite ne lance rien si personne ni aucun agent ne l’exécute.</p>
+<p>Pour vérifier le test lui-même, simule dans une copie jetable une sauvegarde qui ne conserve rien. Le contrôle doit échouer à la relecture. Retire la simulation et rejoue la suite. Si tout restait vert, vérifie les données initiales et renforce l’assertion.</p>
+<p>Si Maestro perd la connexion avant le premier écran, vérifie l’émulateur, <code>adb devices</code>, le serveur de test et le port utilisé. Classe le passage BLOCKED. Si la tâche revient dans la mauvaise liste après sauvegarde, conserve la preuve, reproduis, diagnostique, corrige et refais une QA indépendante. Un ancien rapport vert ne valide jamais le passage courant.</p>
+<h2>Partager un résultat anonyme</h2><p>Conserve les preuves techniques détaillées dans le projet privé. Dans un exemple public, remplace le contexte métier, les noms et les identifiants. Vérifie aussi les chemins, les métadonnées des fichiers et les captures. Une trace navigateur peut contenir des cookies et des réponses API.</p><aside>Exemple fictif · Android · Classement d’une tâche · Échec après actualisation. La tâche réapparaît dans la liste active. Prochaine vérification prévue sur la sauvegarde côté serveur.</aside><h2 id="prompt">5. Mission à transmettre à l’agent</h2><p>Ouvre le dépôt cible dans Codex ou Claude Code et colle ce texte. Il est autonome. <a href="PROMPT-E2E.txt">Ouvrir le texte seul</a>.</p><button onclick="const t=document.querySelector('textarea');t.select();this.textContent=document.execCommand('copy')?'Copié':'Utilise Ctrl+C'">Copier le prompt</button><textarea readonly aria-label="Prompt complet">Mets en place des tests end-to-end reproductibles dans le projet ouvert. Travaille comme un développeur et un QA. Je veux pouvoir regarder les tests, les relancer en une commande et savoir précisément ce qui a été vérifié avant de valider une PR.
+
+1. Comprends le projet
+Lis les consignes du dépôt, le README, les scripts, le lockfile, les routes, les écrans, l’authentification, les services, les tests et la CI. Vérifie la branche et préserve le travail en cours. Identifie React web, React Native, Expo ou un monorepo. Réutilise une suite E2E fiable si elle existe. À défaut, prends Playwright Test pour le web et Maestro pour le mobile. Pour les deux plateformes, sépare les suites. Explique brièvement tes choix puis implémente. Demande-moi de trancher si une règle produit est ambiguë. Avance sur le reste.
+
+2. Choisis les parcours à partir de l’application réelle
+Établis une matrice avec risque, état initial, actions, résultat observable, données et plateforme. Priorise le parcours métier principal, l’accès au compte, la modification persistante, un refus attendu et la déconnexion quand ils existent. Couvre les régressions connues. Ajoute des scénarios pour chaque fonctionnalité modifiée. Si plusieurs rôles existent, vérifie aussi le point de vue du compte non autorisé. Complète par des tests API ou base pour démontrer les permissions serveur.
+
+3. Isole l’environnement
+Utilise des données fictives reproductibles dans un environnement local dédié. Vérifie la cible avant toute écriture ou remise à zéro. Refuse production, comptes personnels, paiements, vrais messages et télémétrie externe. Isole les secrets et les sessions. Si tu simules un service, documente la limite de couverture. Prévois séparément les tests avec backend réel sur une cible de test autorisée. Aucun coût supplémentaire, service cloud payant ou appel IA facturable. N’efface jamais les données d’un appareil habituel.
+
+4. Construis le lanceur et les tests
+Web : configure Playwright avec le gestionnaire existant, un serveur local de test, une URL vérifiée, des contextes isolés et des données distinctes par test. Commence avec Chromium. Ajoute les autres moteurs selon les plateformes prises en charge. Fournis les modes invisible, visible et interactif, un rapport HTML et une trace locale en échec.
+Mobile : crée des flows Maestro YAML et un lanceur adapté au projet. Vérifie l’identité de l’émulateur jetable, l’application et le mode de test avant tout nettoyage. Avec Expo, utilise Expo Go si compatible, sinon un build de développement. Automatise le démarrage, l’attente de disponibilité, l’ouverture du bon projet et le nettoyage des seuls processus et redirections créés. Fournis un mode visible. Ne déclare pas iOS validé à partir d’Android.
+Pour tous : utilise les libellés accessibles, puis des identifiants stables si nécessaire. Évite les coordonnées, les pauses fixes et les sélecteurs fragiles. Vérifie les résultats métier après chaque action importante, y compris après réouverture ou rechargement. Privilégie des tests indépendants. Si un parcours dépend du précédent, documente l’ordre et marque les suivants non exécutés après interruption. Empêche deux suites de partager un appareil ou des données incompatibles.
+
+5. Prouve que ça fonctionne
+Exécute la suite deux fois depuis un état connu. Si possible, dans une copie jetable, simule une régression locale inoffensive sur un parcours critique. Vérifie que le test échoue pour la bonne raison, retire uniquement ta simulation et confirme le retour au vert. Ne pousse jamais cette anomalie. Si un test échoue, distingue défaut applicatif, test instable et problème d’environnement. Ne masque pas un échec en supprimant une assertion ou en multipliant les retries. Ajoute un test de non-régression pour chaque bug confirmé.
+
+6. Automatise la validation
+Conserve les contrôles rapides existants. Lance les E2E localement avant chaque demande de validation de PR et après tout changement de commit avant une nouvelle validation. Aucun hook bloquant les pushes ordinaires. N’active aucune CI payante. Consigne la règle dans les instructions utilisées par le projet (AGENTS.md pour Codex, CLAUDE.md pour Claude Code), idéalement avec un même guide partagé. Explique ce qui dépend de l’agent et ce qui s’exécute automatiquement sans lui.
+
+7. Préserve l’anonymat des supports partageables
+Utilise une application fictive de gestion de tâches pour les exemples publics. Par exemple, fais créer la tâche « Vérifier le stock », puis demande au test de la terminer, de recharger la page et de vérifier son classement dans les tâches terminées. Pour le contrôle des rôles, un compte en lecture seule doit être incapable de modifier la tâche, même par requête directe. Adapte les vrais tests au produit dans le dépôt privé.
+Dans les documents partageables, élimine les noms réels, marques internes, identifiants, chemins absolus, domaines privés, liens de dépôt et détails métier reconnaissables. Utilise des chemins relatifs et des rôles fictifs. Garde le SHA complet dans le rapport interne uniquement. Examine également les métadonnées et le contenu des archives. Exclus les captures et traces brutes de toute diffusion.
+
+8. Livre les preuves et le mode d’emploi
+Produis un rapport daté avec identifiant d’exécution, SHA complet, état Git, cible, durée et résultat par scénario. PASS exige une exécution complète réussie sur la bonne révision, un rapport frais et un code de sortie zéro. FAIL indique un échec constaté, BLOCKED un prérequis absent ou une exécution inexploitable, PROVISIONAL un succès sur des changements locaux non intégrés, NOT_RUN un scénario non exécuté. Signale les tests instables. Refuse tout ancien rapport. Garde les traces, captures, sessions et secrets hors Git. Ne fournis à la PR qu’un résumé relu et anonymisé.
+
+Documente l’installation sur un nouveau poste, les commandes exactes pour lancer, regarder, déboguer et lire les résultats, la création d’un scénario et les pannes fréquentes. Termine par les fichiers modifiés, les résultats réellement obtenus, les limites et les décisions restantes. Aucun push, fusion ou déploiement sans mon accord.</textarea></html>

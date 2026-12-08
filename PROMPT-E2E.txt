@@ -1,0 +1,30 @@
+Mets en place des tests end-to-end reproductibles dans le projet ouvert. Travaille comme un développeur et un QA. Je veux pouvoir regarder les tests, les relancer en une commande et savoir précisément ce qui a été vérifié avant de valider une PR.
+
+1. Comprends le projet
+Lis les consignes du dépôt, le README, les scripts, le lockfile, les routes, les écrans, l’authentification, les services, les tests et la CI. Vérifie la branche et préserve le travail en cours. Identifie React web, React Native, Expo ou un monorepo. Réutilise une suite E2E fiable si elle existe. À défaut, prends Playwright Test pour le web et Maestro pour le mobile. Pour les deux plateformes, sépare les suites. Explique brièvement tes choix puis implémente. Demande-moi de trancher si une règle produit est ambiguë. Avance sur le reste.
+
+2. Choisis les parcours à partir de l’application réelle
+Établis une matrice avec risque, état initial, actions, résultat observable, données et plateforme. Priorise le parcours métier principal, l’accès au compte, la modification persistante, un refus attendu et la déconnexion quand ils existent. Couvre les régressions connues. Ajoute des scénarios pour chaque fonctionnalité modifiée. Si plusieurs rôles existent, vérifie aussi le point de vue du compte non autorisé. Complète par des tests API ou base pour démontrer les permissions serveur.
+
+3. Isole l’environnement
+Utilise des données fictives reproductibles dans un environnement local dédié. Vérifie la cible avant toute écriture ou remise à zéro. Refuse production, comptes personnels, paiements, vrais messages et télémétrie externe. Isole les secrets et les sessions. Si tu simules un service, documente la limite de couverture. Prévois séparément les tests avec backend réel sur une cible de test autorisée. Aucun coût supplémentaire, service cloud payant ou appel IA facturable. N’efface jamais les données d’un appareil habituel.
+
+4. Construis le lanceur et les tests
+Web : configure Playwright avec le gestionnaire existant, un serveur local de test, une URL vérifiée, des contextes isolés et des données distinctes par test. Commence avec Chromium. Ajoute les autres moteurs selon les plateformes prises en charge. Fournis les modes invisible, visible et interactif, un rapport HTML et une trace locale en échec.
+Mobile : crée des flows Maestro YAML et un lanceur adapté au projet. Vérifie l’identité de l’émulateur jetable, l’application et le mode de test avant tout nettoyage. Avec Expo, utilise Expo Go si compatible, sinon un build de développement. Automatise le démarrage, l’attente de disponibilité, l’ouverture du bon projet et le nettoyage des seuls processus et redirections créés. Fournis un mode visible. Ne déclare pas iOS validé à partir d’Android.
+Pour tous : utilise les libellés accessibles, puis des identifiants stables si nécessaire. Évite les coordonnées, les pauses fixes et les sélecteurs fragiles. Vérifie les résultats métier après chaque action importante, y compris après réouverture ou rechargement. Privilégie des tests indépendants. Si un parcours dépend du précédent, documente l’ordre et marque les suivants non exécutés après interruption. Empêche deux suites de partager un appareil ou des données incompatibles.
+
+5. Prouve que ça fonctionne
+Exécute la suite deux fois depuis un état connu. Si possible, dans une copie jetable, simule une régression locale inoffensive sur un parcours critique. Vérifie que le test échoue pour la bonne raison, retire uniquement ta simulation et confirme le retour au vert. Ne pousse jamais cette anomalie. Si un test échoue, distingue défaut applicatif, test instable et problème d’environnement. Ne masque pas un échec en supprimant une assertion ou en multipliant les retries. Ajoute un test de non-régression pour chaque bug confirmé.
+
+6. Automatise la validation
+Conserve les contrôles rapides existants. Lance les E2E localement avant chaque demande de validation de PR et après tout changement de commit avant une nouvelle validation. Aucun hook bloquant les pushes ordinaires. N’active aucune CI payante. Consigne la règle dans les instructions utilisées par le projet (AGENTS.md pour Codex, CLAUDE.md pour Claude Code), idéalement avec un même guide partagé. Explique ce qui dépend de l’agent et ce qui s’exécute automatiquement sans lui.
+
+7. Préserve l’anonymat des supports partageables
+Utilise une application fictive de gestion de tâches pour les exemples publics. Par exemple, fais créer la tâche « Vérifier le stock », puis demande au test de la terminer, de recharger la page et de vérifier son classement dans les tâches terminées. Pour le contrôle des rôles, un compte en lecture seule doit être incapable de modifier la tâche, même par requête directe. Adapte les vrais tests au produit dans le dépôt privé.
+Dans les documents partageables, élimine les noms réels, marques internes, identifiants, chemins absolus, domaines privés, liens de dépôt et détails métier reconnaissables. Utilise des chemins relatifs et des rôles fictifs. Garde le SHA complet dans le rapport interne uniquement. Examine également les métadonnées et le contenu des archives. Exclus les captures et traces brutes de toute diffusion.
+
+8. Livre les preuves et le mode d’emploi
+Produis un rapport daté avec identifiant d’exécution, SHA complet, état Git, cible, durée et résultat par scénario. PASS exige une exécution complète réussie sur la bonne révision, un rapport frais et un code de sortie zéro. FAIL indique un échec constaté, BLOCKED un prérequis absent ou une exécution inexploitable, PROVISIONAL un succès sur des changements locaux non intégrés, NOT_RUN un scénario non exécuté. Signale les tests instables. Refuse tout ancien rapport. Garde les traces, captures, sessions et secrets hors Git. Ne fournis à la PR qu’un résumé relu et anonymisé.
+
+Documente l’installation sur un nouveau poste, les commandes exactes pour lancer, regarder, déboguer et lire les résultats, la création d’un scénario et les pannes fréquentes. Termine par les fichiers modifiés, les résultats réellement obtenus, les limites et les décisions restantes. Aucun push, fusion ou déploiement sans mon accord.
